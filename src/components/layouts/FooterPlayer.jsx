@@ -7,6 +7,7 @@ import { Capacitor } from "@capacitor/core";
 import { App as CapApp } from "@capacitor/app";
 import { Box, Typography, Menu, MenuItem, LinearProgress, CircularProgress, Dialog, DialogTitle, DialogContent, TextField, Button, IconButton, Grow, useMediaQuery } from "@mui/material";
 import OpenInFullRoundedIcon from "@mui/icons-material/OpenInFullRounded";
+import KeyboardRoundedIcon from "@mui/icons-material/KeyboardRounded";
 import PlaylistAddIcon from "@mui/icons-material/PlaylistAdd";
 import PlaylistAddCheckIcon from "@mui/icons-material/PlaylistAddCheck";
 import LockIcon from "@mui/icons-material/Lock";
@@ -84,7 +85,16 @@ export default function FooterPlayer() {
   const [showDesktopLyrics, setShowDesktopLyrics] = useState(false);
   const [activeTab, setActiveTab] = useState('song'); // 'song' | 'queue' | 'lyrics'
   const [desktopRightView, setDesktopRightView] = useState('lyrics'); // 'lyrics' | 'queue'
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [shortcutToast, setShortcutToast] = useState('');
+  const shortcutToastTimerRef = useRef(null);
   const isDesktop = useMediaQuery('(min-width: 769px)');
+
+  const showShortcutFeedback = useCallback((label) => {
+    setShortcutToast(label);
+    if (shortcutToastTimerRef.current) clearTimeout(shortcutToastTimerRef.current);
+    shortcutToastTimerRef.current = setTimeout(() => setShortcutToast(''), 1200);
+  }, []);
 
   const [showVisualizer, setShowVisualizer] = useState(true);
   const [isSavedOffline, setIsSavedOffline] = useState(false);
@@ -528,15 +538,190 @@ export default function FooterPlayer() {
     }
   }, [current?.id]);
 
-  // Escape key closes desktop fullscreen player
+  // Comprehensive Desktop / Laptop Keyboard Shortcuts
   useEffect(() => {
-    if (!openFull || !isDesktop) return;
-    const onKey = (e) => {
-      if (e.key === 'Escape') closeFullscreen();
+    if (!isDesktop) return;
+
+    const onKeyDown = (e) => {
+      if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const target = e.target;
+      const tag = target?.tagName?.toUpperCase();
+      const isEditable =
+        target?.isContentEditable ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        (tag === 'INPUT' && target?.type !== 'range');
+
+      if (isEditable || playlistModalOpen) return;
+
+      const key = e.key;
+      const lower = key.toLowerCase();
+
+      // Escape: close dialogs / fullscreen / popovers in priority order
+      if (key === 'Escape') {
+        if (shortcutsOpen) { setShortcutsOpen(false); return; }
+        if (openFull) { closeFullscreen(); return; }
+        if (showQueue || showDesktopLyrics) {
+          setShowQueue(false);
+          setShowDesktopLyrics(false);
+        }
+        return;
+      }
+
+      // '?' opens keyboard shortcuts guide
+      if (key === '?') {
+        e.preventDefault();
+        setShortcutsOpen(prev => !prev);
+        return;
+      }
+
+      // '/' focuses top search input
+      if (key === '/') {
+        const searchInput = document.querySelector('.search-wrapper input');
+        if (searchInput) {
+          e.preventDefault();
+          if (openFull) closeFullscreen();
+          searchInput.focus();
+          searchInput.select?.();
+        }
+        return;
+      }
+
+      if (!current) return;
+
+      // Space or K: Play / Pause
+      if (e.code === 'Space' || lower === 'k') {
+        e.preventDefault();
+        togglePlay();
+        showShortcutFeedback(playing ? 'Paused' : 'Playing');
+        return;
+      }
+
+      // N or Shift + ArrowRight: Next Song
+      if (lower === 'n' || (key === 'ArrowRight' && e.shiftKey)) {
+        e.preventDefault();
+        playNext();
+        showShortcutFeedback('Next Song');
+        return;
+      }
+
+      // P or Shift + ArrowLeft: Previous Song
+      if (lower === 'p' || (key === 'ArrowLeft' && e.shiftKey)) {
+        e.preventDefault();
+        playPrevious();
+        showShortcutFeedback('Previous Song');
+        return;
+      }
+
+      // ArrowRight: Seek +10s
+      if (key === 'ArrowRight') {
+        e.preventDefault();
+        const targetSec = Math.min(duration || 0, progress + 10);
+        seek(targetSec);
+        showShortcutFeedback('+10s');
+        return;
+      }
+
+      // ArrowLeft: Seek -10s
+      if (key === 'ArrowLeft') {
+        e.preventDefault();
+        const targetSec = Math.max(0, progress - 10);
+        seek(targetSec);
+        showShortcutFeedback('-10s');
+        return;
+      }
+
+      // ArrowUp: Volume +5%
+      if (key === 'ArrowUp') {
+        e.preventDefault();
+        const nextVol = Math.min(1, Math.round((volume + 0.05) * 100) / 100);
+        setVolume(nextVol);
+        showShortcutFeedback(`Volume: ${Math.round(nextVol * 100)}%`);
+        return;
+      }
+
+      // ArrowDown: Volume -5%
+      if (key === 'ArrowDown') {
+        e.preventDefault();
+        const nextVol = Math.max(0, Math.round((volume - 0.05) * 100) / 100);
+        setVolume(nextVol);
+        showShortcutFeedback(`Volume: ${Math.round(nextVol * 100)}%`);
+        return;
+      }
+
+      // M: Mute / Unmute
+      if (lower === 'm') {
+        e.preventDefault();
+        toggleMute();
+        showShortcutFeedback(isMuted ? `Volume: ${Math.round(volume * 100)}%` : 'Muted');
+        return;
+      }
+
+      // S: Toggle Shuffle
+      if (lower === 's') {
+        e.preventDefault();
+        toggleShuffle();
+        showShortcutFeedback(isShuffle ? 'Shuffle: Off' : 'Shuffle: On');
+        return;
+      }
+
+      // R: Toggle Repeat
+      if (lower === 'r') {
+        e.preventDefault();
+        toggleLoop();
+        showShortcutFeedback(loop ? 'Repeat: Off' : 'Repeat: On');
+        return;
+      }
+
+      // L: Like / Unlike
+      if (lower === 'l') {
+        e.preventDefault();
+        handleLike();
+        showShortcutFeedback(isLiked ? 'Removed from Favourites' : 'Added to Favourites');
+        return;
+      }
+
+      // F: Toggle Fullscreen Now Playing
+      if (lower === 'f') {
+        e.preventDefault();
+        if (openFull) closeFullscreen();
+        else setOpenFull(true);
+        return;
+      }
+
+      // Q: Toggle Queue
+      if (lower === 'q') {
+        e.preventDefault();
+        if (openFull) {
+          setDesktopRightView(v => (v === 'queue' ? 'lyrics' : 'queue'));
+        } else {
+          setShowQueue(prev => !prev);
+          setShowDesktopLyrics(false);
+        }
+        return;
+      }
+
+      // Y: Toggle Lyrics
+      if (lower === 'y') {
+        e.preventDefault();
+        if (openFull) {
+          setDesktopRightView('lyrics');
+        } else {
+          setShowDesktopLyrics(prev => !prev);
+          setShowQueue(false);
+        }
+      }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [openFull, isDesktop, closeFullscreen]);
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    isDesktop, playlistModalOpen, shortcutsOpen, openFull, closeFullscreen,
+    showQueue, showDesktopLyrics, current, togglePlay, playing, playNext, playPrevious,
+    duration, progress, seek, volume, setVolume, toggleMute, isMuted,
+    toggleShuffle, isShuffle, toggleLoop, loop, handleLike, isLiked, showShortcutFeedback
+  ]);
 
   // ===================== AUTO-OPEN FULLSCREEN (MOBILE FIRST PLAY) =====================
   useEffect(() => {
@@ -884,19 +1069,19 @@ export default function FooterPlayer() {
             <button
               className={`fp-ctrl-btn ${isShuffle ? 'fp-ctrl-active' : ''}`}
               onClick={toggleShuffle}
-              title={isShuffle ? 'Shuffle On' : 'Shuffle Off'}
+              title={isShuffle ? 'Shuffle On (S)' : 'Shuffle Off (S)'}
             >
               <ShuffleIcon sx={{ fontSize: '1.2rem' }} />
             </button>
 
-            <button className="fp-ctrl-btn" onClick={playPrevious} title="Previous">
+            <button className="fp-ctrl-btn" onClick={playPrevious} title="Previous (P / Shift+←)">
               <SkipPreviousIcon sx={{ fontSize: '1.5rem' }} />
             </button>
 
             <button
               className="fp-play-btn"
               onClick={togglePlay}
-              title={playing ? 'Pause' : 'Play'}
+              title={playing ? 'Pause (Space)' : 'Play (Space)'}
             >
               {audioLoading ? (
                 <CircularProgress size={20} sx={{ color: '#0a0c18' }} />
@@ -907,14 +1092,14 @@ export default function FooterPlayer() {
               )}
             </button>
 
-            <button className="fp-ctrl-btn" onClick={playNext} title="Next">
+            <button className="fp-ctrl-btn" onClick={playNext} title="Next (N / Shift+→)">
               <SkipNextIcon sx={{ fontSize: '1.5rem' }} />
             </button>
 
             <button
               className={`fp-ctrl-btn ${loop ? 'fp-ctrl-active' : ''}`}
               onClick={toggleLoop}
-              title={loop ? 'Repeat On' : 'Repeat Off'}
+              title={loop ? 'Repeat On (R)' : 'Repeat Off (R)'}
             >
               <RepeatIcon sx={{ fontSize: '1.2rem' }} />
             </button>
@@ -986,8 +1171,16 @@ export default function FooterPlayer() {
 
           <button
             className="fp-ctrl-btn"
+            onClick={() => setShortcutsOpen(true)}
+            title="Keyboard Shortcuts (?)"
+          >
+            <KeyboardRoundedIcon sx={{ fontSize: '1.1rem' }} />
+          </button>
+
+          <button
+            className="fp-ctrl-btn"
             onClick={() => setOpenFull(true)}
-            title="Full Screen Now Playing"
+            title="Full Screen Now Playing (F)"
           >
             <OpenInFullRoundedIcon sx={{ fontSize: '1.05rem' }} />
           </button>
@@ -1319,13 +1512,21 @@ export default function FooterPlayer() {
             </div>
           </div>
 
-          {/* Bottom-Right Floating Corner Switcher (Lyrics / Queue / Download) */}
+          {/* Bottom-Right Floating Corner Switcher (Lyrics / Queue / Download / Shortcuts) */}
           <div className="desktop-fs-corner-actions">
+            <button
+              type="button"
+              className="desktop-fs-corner-btn"
+              onClick={() => setShortcutsOpen(true)}
+              title="Keyboard Shortcuts (?)"
+            >
+              <KeyboardRoundedIcon sx={{ fontSize: '1.15rem' }} />
+            </button>
             <button
               type="button"
               className={`desktop-fs-corner-btn ${desktopRightView === 'lyrics' ? 'active' : ''}`}
               onClick={() => setDesktopRightView('lyrics')}
-              title="Lyrics"
+              title="Lyrics (Y)"
             >
               <LyricsIcon sx={{ fontSize: '1.2rem' }} />
             </button>
@@ -1333,7 +1534,7 @@ export default function FooterPlayer() {
               type="button"
               className={`desktop-fs-corner-btn ${desktopRightView === 'queue' ? 'active' : ''}`}
               onClick={() => setDesktopRightView('queue')}
-              title={`Up Next Queue (${queue.length})`}
+              title={`Up Next Queue (${queue.length}) (Q)`}
             >
               <QueueMusicIcon sx={{ fontSize: '1.2rem' }} />
               {queue.length > 0 && <span className="desktop-fs-corner-badge">{queue.length}</span>}
@@ -2468,6 +2669,67 @@ export default function FooterPlayer() {
               {playlistFeedback}
             </Box>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Desktop Keyboard Shortcut Feedback Toast ── */}
+      {isDesktop && shortcutToast && (
+        <div className="desktop-shortcut-toast" role="status" aria-live="polite">
+          {shortcutToast}
+        </div>
+      )}
+
+      {/* ── Desktop Keyboard Shortcuts Reference Modal ── */}
+      <Dialog
+        open={shortcutsOpen && isDesktop}
+        onClose={() => setShortcutsOpen(false)}
+        maxWidth="xs"
+        fullWidth
+        TransitionComponent={Grow}
+        PaperProps={{
+          sx: {
+            background: 'linear-gradient(180deg, rgba(18, 23, 42, 0.98) 0%, rgba(10, 13, 26, 0.99) 100%)',
+            backdropFilter: 'blur(28px)',
+            border: '1px solid rgba(255, 255, 255, 0.14)',
+            borderRadius: '20px',
+            color: '#fff',
+            boxShadow: '0 24px 64px rgba(0, 0, 0, 0.8)',
+          }
+        }}
+        sx={{ zIndex: 99999 }}
+      >
+        <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', pb: 1 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <KeyboardRoundedIcon sx={{ color: '#a78bfa' }} />
+            <Typography sx={{ fontWeight: 800, fontSize: '1rem' }}>Keyboard Shortcuts</Typography>
+          </Box>
+          <IconButton size="small" onClick={() => setShortcutsOpen(false)} sx={{ color: 'rgba(255,255,255,0.65)' }}>
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent sx={{ pt: 1, pb: 2.5 }}>
+          <div className="shortcut-grid">
+            {[
+              ['Space / K', 'Play / Pause'],
+              ['N / Shift + →', 'Next Song'],
+              ['P / Shift + ←', 'Previous Song'],
+              ['← / →', 'Seek -10s / +10s'],
+              ['↑ / ↓', 'Volume Up / Down'],
+              ['M', 'Mute / Unmute'],
+              ['S', 'Toggle Shuffle'],
+              ['R', 'Toggle Repeat'],
+              ['L', 'Like / Unlike Song'],
+              ['F', 'Toggle Fullscreen'],
+              ['Q / Y', 'Toggle Queue / Lyrics'],
+              ['/', 'Focus Search Bar'],
+              ['Esc', 'Close Overlay'],
+            ].map(([keys, desc]) => (
+              <div key={keys} className="shortcut-row">
+                <span className="shortcut-desc">{desc}</span>
+                <kbd className="shortcut-kbd">{keys}</kbd>
+              </div>
+            ))}
+          </div>
         </DialogContent>
       </Dialog>
     </>
