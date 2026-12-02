@@ -39,19 +39,22 @@ export default function SeekBar({ progress, duration, onSeek }) {
     onSeek(local);
   };
 
-  const percent = duration ? (local / duration) * 100 : 0;
-  const remaining = Math.max(0, (duration || 0) - local);
+  const safeDuration = Number.isFinite(duration) && duration > 0 ? duration : 0;
+  const safeLocal = Number.isFinite(local) ? Math.max(0, Math.min(local, safeDuration || local)) : 0;
+  const percent = safeDuration > 0 ? Math.min(100, (safeLocal / safeDuration) * 100) : 0;
+  const remaining = Math.max(0, safeDuration - safeLocal);
 
   return (
     <div className="seekbar-root">
-      <div className="time current">{formatTime(local)}</div>
+      <div className="time current">{formatTime(safeLocal)}</div>
 
       <input
         type="range"
         min={0}
-        max={duration || 0}
+        max={safeDuration > 0 ? safeDuration : 1}
         step={0.1}
-        value={local}
+        disabled={safeDuration <= 0}
+        value={safeLocal}
         onChange={handleChange}      // UI ONLY
         onMouseUp={handleRelease}    // Seek here
         onTouchEnd={handleRelease}   // Seek here

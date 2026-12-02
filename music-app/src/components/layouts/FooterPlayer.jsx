@@ -61,7 +61,6 @@ export default function FooterPlayer() {
   const {
     current, playing, audioLoading, playSong, togglePlay, progress, duration, seek, toggleLoop, loop, volume, setVolume, isMuted, toggleMute,
     analyserNode, pannerVal, setPannerVal, playPrevious, playNext,
-    dolbyAudio, toggleDolbyAudio
   } = useAudioPlayer();
   const { queue, setQueue, reorderQueue, removeFromQueue, isShuffle, toggleShuffle, isAutoPlay, toggleAutoPlay, pushToHistory } = useQueue();
 
@@ -75,16 +74,6 @@ export default function FooterPlayer() {
   const [lyricsError, setLyricsError] = useState(false);
   const [showDesktopLyrics, setShowDesktopLyrics] = useState(false);
   const [activeTab, setActiveTab] = useState('song'); // 'song' | 'queue' | 'lyrics'
-  const [dolbyToast, setDolbyToast] = useState('');
-
-  const handleToggleDolby = (e) => {
-    e?.stopPropagation?.();
-    triggerHaptic();
-    toggleDolbyAudio();
-    const nextState = !dolbyAudio;
-    setDolbyToast(nextState ? '⚡ Dolby Audio: Spatial 3D Active' : 'Dolby Audio: Off (Stereo Bypass)');
-    setTimeout(() => setDolbyToast(''), 2400);
-  };
 
   const [showVisualizer, setShowVisualizer] = useState(true);
   const [isSavedOffline, setIsSavedOffline] = useState(false);
@@ -1059,6 +1048,7 @@ export default function FooterPlayer() {
                           className="fs-song-album fs-clickable-album"
                           role="button"
                           tabIndex={0}
+                          
                           onClick={(e) => {
                             e.stopPropagation();
                             handleAlbumClick();
@@ -1100,30 +1090,12 @@ export default function FooterPlayer() {
                     </div>
                   </div>
 
-                  {/* ── Wave Seekbar with Dolby Audio Toggle Pill ── */}
+                  {/* ── Wave Seekbar ── */}
                   <div className="fs-seek-wrap">
                     <WaveProgressBar
                       progress={progress}
                       duration={duration}
                       onSeek={seek}
-                      centerNode={
-                        <button
-                          className={`fs-dolby-icon-btn ${dolbyAudio ? 'active' : ''}`}
-                          onClick={handleToggleDolby}
-                          type="button"
-                          title={dolbyAudio ? "Dolby Audio: Active (Tap to turn off)" : "Dolby Audio: Off (Tap to turn on)"}
-                          aria-label={dolbyAudio ? "Dolby Audio ON" : "Dolby Audio OFF"}
-                        >
-                          <svg className="fs-dolby-svg" viewBox="0 0 18 16" fill="currentColor" aria-hidden="true">
-                            <path
-                              fillRule="evenodd"
-                              clipRule="evenodd"
-                              d="M8 0H3C1.3 0 0 1.3 0 3V13C0 14.7 1.3 16 3 16H8V0ZM6 3H3C2.1 3 1.6 3.5 1.6 4.6V11.4C1.6 12.5 2.1 13 3 13H6V3ZM10 0H15C16.7 0 18 1.3 18 3V13C18 14.7 16.7 16 15 16H10V0ZM12 3H15C15.9 3 16.4 3.5 16.4 4.6V11.4C16.4 12.5 15.9 13 15 13H12V3Z"
-                            />
-                          </svg>
-                          {dolbyAudio && <span className="fs-dolby-glow-dot" />}
-                        </button>
-                      }
                     />
                   </div>
 
@@ -1371,7 +1343,6 @@ export default function FooterPlayer() {
                       <div className="fs-lyrics-status-wrap">
                         <LyricsIcon sx={{ fontSize: '2.5rem', opacity: 0.35, mb: 1.5, color: '#a78bfa' }} />
                         <p className="fs-lyrics-empty-title">Couldn't find lyrics for this song</p>
-                        <p className="fs-lyrics-empty-sub">Enjoy the track with Dolby Audio Spatial Enhancement!</p>
                       </div>
                     )}
 
@@ -1420,24 +1391,6 @@ export default function FooterPlayer() {
                         progress={progress}
                         duration={duration}
                         onSeek={seek}
-                        centerNode={
-                          <button
-                            className={`fs-dolby-icon-btn ${dolbyAudio ? 'active' : ''}`}
-                            onClick={handleToggleDolby}
-                            type="button"
-                            title={dolbyAudio ? "Dolby Audio: Active (Tap to turn off)" : "Dolby Audio: Off (Tap to turn on)"}
-                            aria-label={dolbyAudio ? "Dolby Audio ON" : "Dolby Audio OFF"}
-                          >
-                            <svg className="fs-dolby-svg" viewBox="0 0 18 16" fill="currentColor" aria-hidden="true">
-                              <path
-                                fillRule="evenodd"
-                                clipRule="evenodd"
-                                d="M8 0H3C1.3 0 0 1.3 0 3V13C0 14.7 1.3 16 3 16H8V0ZM6 3H3C2.1 3 1.6 3.5 1.6 4.6V11.4C1.6 12.5 2.1 13 3 13H6V3ZM10 0H15C16.7 0 18 1.3 18 3V13C18 14.7 16.7 16 15 16H10V0ZM12 3H15C15.9 3 16.4 3.5 16.4 4.6V11.4C16.4 12.5 15.9 13 15 13H12V3Z"
-                              />
-                            </svg>
-                            {dolbyAudio && <span className="fs-dolby-glow-dot" />}
-                          </button>
-                        }
                       />
                     </div>
                     <div className="fs-lyrics-dock-ctrls">
@@ -1461,14 +1414,6 @@ export default function FooterPlayer() {
                 </div>
               </div>
             </div>
-
-            {/* Dolby Audio Toast Notification */}
-            {dolbyToast && (
-              <div className="fs-dolby-toast">
-                <span className="fs-toast-icon">🎧</span>
-                <span>{dolbyToast}</span>
-              </div>
-            )}
           </div>
         </div>
       )}

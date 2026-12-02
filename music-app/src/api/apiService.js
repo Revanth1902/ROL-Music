@@ -1,21 +1,31 @@
 /**
- * ROL Music — API Service (v3)
+ * ROL Music — API Service (v4)
  *
- * Primary API:   https://saavn.sumit.co/api
- * Fallback API:  https://rol-backend.onrender.com/api
- * Tertiary API:  https://jiosavvan.vercel.app
+ * Primary Working API: https://saavn.sumit.co/api
+ * Modules API:         https://jiosavvan.vercel.app
  */
 
 const API_PRIMARY = 'https://saavn.sumit.co/api';
-const API_FALLBACK = 'https://rol-backend.onrender.com/api';
-const API_TERTIARY = 'https://jiosavvan.vercel.app';
+const API_MODULES = 'https://jiosavvan.vercel.app';
 
-// Compatibility aliases
-const SONG_BASE = API_TERTIARY;
-const MUSIC_CATALOG_BASE = API_FALLBACK;
-const SEARCH_PRIMARY = API_PRIMARY;
-const SEARCH_FALLBACK = API_FALLBACK;
-const SEARCH_TERTIARY = API_TERTIARY;
+// ── Simple TTL Cache for fast Search & Catalog ─────────
+const apiCache = new Map();
+function getCached(key, ttlMs = 120000) {
+    const entry = apiCache.get(key);
+    if (!entry) return null;
+    if (Date.now() - entry.ts > ttlMs) {
+        apiCache.delete(key);
+        return null;
+    }
+    return entry.data;
+}
+function setCached(key, data) {
+    if (apiCache.size > 150) {
+        const firstKey = apiCache.keys().next().value;
+        apiCache.delete(firstKey);
+    }
+    apiCache.set(key, { ts: Date.now(), data });
+}
 
 // ── HTML entity decoder ────────────────────────────────
 const htmlEntities = {
@@ -58,61 +68,41 @@ function getBestAudio(downloadUrlArr) {
 // 2. Fallback:  rol-backend.onrender.com/api (requested by user)
 // 3. Tertiary:  jiosavvan.vercel.app
 
-export async function apiFetch(path, { timeoutPrimary = 3500, timeoutFallback = 4500 } = {}) {
-    // 1. Primary: Sumit's Saavn API (saavn.sumit.co/api)
-    const ctrl1 = new AbortController();
-    const timer1 = setTimeout(() => ctrl1.abort(), timeoutPrimary);
+// ── Working API Fetcher (saavn.sumit.co/api) ─────────────
+export async function apiFetch(path, { timeout = 5500, base = API_PRIMARY, useCache = false } = {}) {
+    const cacheKey = `${base}${path}`;
+    if (useCache) {
+        const cached = getCached(cacheKey);
+        if (cached !== null) return cached;
+    }
+
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeout);
     try {
-        const res = await fetch(`${API_PRIMARY}${path}`, { signal: ctrl1.signal });
-        clearTimeout(timer1);
+        const res = await fetch(`${base}${path}`, { signal: ctrl.signal });
+        clearTimeout(timer);
         if (res.ok) {
             const json = await res.json();
             if (json && json.success !== false && json.status !== 'FAILED') {
                 const data = json.data !== undefined ? json.data : json;
-                if (data !== null && data !== undefined) return data;
+                if (data !== null && data !== undefined) {
+                    if (useCache) setCached(cacheKey, data);
+                    return data;
+                }
             }
         }
     } catch (err) {
-        clearTimeout(timer1);
-        console.warn(`[Primary saavn.sumit.co failed on ${path}]:`, err.message);
-    }
-
-    // 2. Fallback: rol-backend.onrender.com/api
-    const ctrl2 = new AbortController();
-    const timer2 = setTimeout(() => ctrl2.abort(), timeoutFallback);
-    try {
-        const res = await fetch(`${API_FALLBACK}${path}`, { signal: ctrl2.signal });
-        clearTimeout(timer2);
-        if (res.ok) {
-            const json = await res.json();
-            if (json && json.success !== false && json.status !== 'FAILED') {
-                const data = json.data !== undefined ? json.data : json;
-                if (data !== null && data !== undefined) return data;
-            }
+        clearTimeout(timer);
+        if (err.name !== 'AbortError') {
+            console.warn(`[API ${base} failed on ${path}]:`, err.message);
         }
-    } catch (err) {
-        clearTimeout(timer2);
-        console.warn(`[Fallback rol-backend failed on ${path}]:`, err.message);
-    }
-
-    // 3. Tertiary: jiosavvan.vercel.app
-    try {
-        const res = await fetch(`${API_TERTIARY}${path}`);
-        if (res.ok) {
-            const json = await res.json();
-            const data = json.data !== undefined ? json.data : json;
-            if (data !== null && data !== undefined) return data;
-        }
-    } catch (err) {
-        console.warn(`[Tertiary jiosavvan failed on ${path}]:`, err.message);
     }
 
     return null;
 }
 
-const songFetch = (path) => apiFetch(path);
-const backendFetch = (path) => apiFetch(path);
-const searchFetch = (path) => apiFetch(path);
+const songFetch = (path, opts) => apiFetch(path, opts);
+const searchFetch = (path, opts) => apiFetch(path, { useCache: true, ...opts });
 
 // ── Normalizers ────────────────────────────────────────
 
@@ -230,14 +220,16 @@ export function normalizeSearchArtist(a) {
 // ── SONG ──────────────────────────────────────────────
 export async function getSongById(id) {
     if (!id) return null;
-    const data = await songFetch(`/songs?id=${id}`);
+    let data = await songFetch(`/songs/${encodeURIComponent(id)}`, { useCache: true });
+    if (!data) {
+        data = await apiFetch(`/songs?id=${encodeURIComponent(id)}`, { base: API_MODULES, useCache: true });
+    }
     if (!data) return null;
     const arr = Array.isArray(data) ? data : [data];
     return arr.map(normalizeSong).find(s => s?.src) || null;
 }
 
 // ── BATCH song fetch — up to 50 IDs per request ───────
-// POST-friendly: jiosavvan supports /songs?id=id1,id2,...
 export async function getSongsByIds(ids = []) {
     if (!ids.length) return [];
     const CHUNK = 50;
@@ -246,7 +238,7 @@ export async function getSongsByIds(ids = []) {
     for (let i = 0; i < ids.length; i += CHUNK) {
         const chunk = ids.slice(i, i + CHUNK).join(',');
         try {
-            const data = await songFetch(`/songs?id=${chunk}`);
+            const data = await songFetch(`/songs?ids=${chunk}`, { useCache: true });
             if (!data) continue;
             const arr = Array.isArray(data) ? data : [data];
             arr.forEach(s => {
@@ -260,7 +252,11 @@ export async function getSongsByIds(ids = []) {
 
 // ── MODULES (Home) ─────────────────────────────────────
 export async function getModules(language = 'hindi') {
-    return songFetch(`/modules?language=${language}`);
+    return apiFetch(`/modules?language=${encodeURIComponent(language)}`, {
+        base: API_MODULES,
+        timeout: 6500,
+        useCache: true,
+    });
 }
 
 export async function getModulesMulti(languages = ['hindi']) {
@@ -315,37 +311,61 @@ export async function getArtistById(artistId) {
     return null;
 }
 
-export async function getArtistSongs(artistId, page = 1) {
+export async function getArtistSongs(artistId, page = 0) {
     if (!artistId) return [];
-    let data = await apiFetch(`/artists?id=${encodeURIComponent(artistId)}&page=${page}`);
-    if (!data || (Array.isArray(data) && data.length === 0)) {
-        data = await apiFetch(`/artists/${encodeURIComponent(artistId)}/songs?page=${page}`);
-    }
+    const data = await apiFetch(`/artists/${encodeURIComponent(artistId)}/songs?page=${page}`, { useCache: true });
     if (data) {
         const songs = data.songs || data.results || (Array.isArray(data) ? data : []);
         const normalized = songs.map(normalizeSong).filter(Boolean);
         if (normalized.length > 0) return normalized;
     }
-
     return [];
 }
 
-export async function getAllArtistSongs(artistId, maxPages = 10) {
+export async function getAllArtistSongs(artistId, maxPages = 10, onBatch = null) {
+    if (!artistId) return [];
+    const seen = new Set();
     const allSongs = [];
-    for (let page = 1; page <= maxPages; page++) {
-        const songs = await getArtistSongs(artistId, page);
-        if (!songs || songs.length === 0) break;
-        allSongs.push(...songs);
+
+    // Fetch all 10 pages (0..9) in 2 parallel batches of 5 pages for a single deduplicated list
+    const batchSize = 5;
+    for (let start = 0; start < maxPages; start += batchSize) {
+        const pageIndices = [];
+        for (let p = start; p < Math.min(start + batchSize, maxPages); p++) {
+            pageIndices.push(p);
+        }
+
+        const results = await Promise.all(
+            pageIndices.map(p => getArtistSongs(artistId, p).catch(() => []))
+        );
+
+        const batchNew = [];
+        results.forEach(pageSongs => {
+            (pageSongs || []).forEach(song => {
+                if (!song?.id) return;
+                const sId = String(song.id);
+                if (!seen.has(sId)) {
+                    seen.add(sId);
+                    allSongs.push(song);
+                    batchNew.push(song);
+                }
+            });
+        });
+
+        if (onBatch && batchNew.length > 0) {
+            onBatch([...allSongs]);
+        }
     }
+
     return allSongs;
 }
 
 // ── PLAYLIST ──────────────────────────────────────────
-export async function getPlaylistById(id, page = 1) {
+export async function getPlaylistById(id, page = 0) {
     if (!id) return null;
-    let data = await apiFetch(`/playlists?id=${encodeURIComponent(id)}&page=${page}`);
+    let data = await apiFetch(`/playlists?id=${encodeURIComponent(id)}&page=${page}&limit=50`, { useCache: true });
     if (!data || !data.id) {
-        data = await apiFetch(`/playlists/${encodeURIComponent(id)}?page=${page}`);
+        data = await apiFetch(`/playlists/${encodeURIComponent(id)}?page=${page}&limit=50`, { useCache: true });
     }
     if (data) {
         const pl = normalizePlaylist(data);
@@ -355,16 +375,25 @@ export async function getPlaylistById(id, page = 1) {
     return null;
 }
 
-export async function getAllPlaylistSongs(id, maxPages = 20) {
+export async function getAllPlaylistSongs(id, maxPages = 10) {
     let meta = null;
+    const seen = new Set();
     const allSongs = [];
-    for (let page = 1; page <= maxPages; page++) {
+    for (let page = 0; page < maxPages; page++) {
         const pl = await getPlaylistById(id, page);
         if (!pl) break;
         if (!meta) meta = { id: pl.id, title: pl.title, description: pl.description, cover: pl.cover, language: pl.language };
         if (!pl.songs || pl.songs.length === 0) break;
-        allSongs.push(...pl.songs);
-        if (pl.songs.length < 10) break;
+        let addedInPage = 0;
+        pl.songs.forEach(s => {
+            const sId = String(s.id);
+            if (!seen.has(sId)) {
+                seen.add(sId);
+                allSongs.push(s);
+                addedInPage++;
+            }
+        });
+        if (addedInPage === 0 || pl.songs.length < 50) break;
     }
     return meta ? { ...meta, songs: allSongs, songCount: allSongs.length } : null;
 }
@@ -372,6 +401,25 @@ export async function getAllPlaylistSongs(id, maxPages = 20) {
 // ── SEARCH ────────────────────────────────────────────
 export async function globalSearch(query) {
     return searchFetch(`/search?query=${encodeURIComponent(query)}`);
+}
+
+export async function unifiedSearch(query) {
+    const q = (query || '').trim();
+    if (!q) return { songs: [], albums: [], artists: [], playlists: [] };
+
+    const [songsRes, artistsRes, albumsRes, playlistsRes] = await Promise.allSettled([
+        searchSongs(q, 0, 20),
+        searchArtists(q, 0, 8),
+        searchAlbums(q, 0, 8),
+        searchPlaylists(q, 0, 6),
+    ]);
+
+    return {
+        songs: songsRes.status === 'fulfilled' ? (songsRes.value?.results || []) : [],
+        artists: artistsRes.status === 'fulfilled' ? (artistsRes.value?.results || []) : [],
+        albums: albumsRes.status === 'fulfilled' ? (albumsRes.value?.results || []) : [],
+        playlists: playlistsRes.status === 'fulfilled' ? (playlistsRes.value?.results || []) : [],
+    };
 }
 
 export async function searchSongs(query, page = 0, limit = 20) {
@@ -578,16 +626,13 @@ export function getSongFingerprint(song) {
 export async function getSongSuggestions(songId) {
     if (!songId) return [];
     try {
-        let data = await apiFetch(`/songs/${encodeURIComponent(songId)}/suggestions`, { timeoutPrimary: 2200, timeoutFallback: 2500 });
-        if (!data || (Array.isArray(data) && data.length === 0)) {
-            data = await apiFetch(`/songs?id=${encodeURIComponent(songId)}&suggestions=true`, { timeoutPrimary: 2200, timeoutFallback: 2500 });
-        }
+        const data = await apiFetch(`/songs/${encodeURIComponent(songId)}/suggestions?limit=12`, { timeout: 1400 });
         if (data) {
             const rawList = Array.isArray(data) ? data : (data.results || data.songs || data.data || []);
             return rawList.map(normalizeSong).filter(Boolean);
         }
-    } catch (e) {
-        console.warn('[getSongSuggestions error]', e.message);
+    } catch {
+        // fail silently so autoplay moves straight to album/artist/peer matrix
     }
     return [];
 }
@@ -661,7 +706,7 @@ export async function getAutoplayRecommendations(currentSong, excludedIds = [], 
     // 3. Primary Artist Top Songs
     if (recommendedSongs.length < limit && currentSong.artistId) {
         try {
-            const artistSongs = await getArtistSongs(currentSong.artistId, 1);
+            const artistSongs = await getArtistSongs(currentSong.artistId, 0);
             if (artistSongs && artistSongs.length > 0) {
                 artistSongs.slice(0, 6).forEach(addSong);
             }

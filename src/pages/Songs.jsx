@@ -26,18 +26,27 @@ export default function Songs() {
   const { playSong } = useAudioPlayer()
   const { playList } = useQueue()
   const [searchParams] = useSearchParams()
-  const initialQuery = searchParams.get('q') || ''
-  const [query, setQuery] = useState(initialQuery)
-  const [debouncedQuery, setDebouncedQuery] = useState(initialQuery)
+  const urlQuery = searchParams.get('q') || ''
+  const [query, setQuery] = useState(urlQuery)
+  const [debouncedQuery, setDebouncedQuery] = useState(urlQuery)
   const [songs, setSongs] = useState([])
   const [trendingSongs, setTrendingSongs] = useState([])
   const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [page, setPage] = useState(0)
   const [total, setTotal] = useState(0)
   const [hasMore, setHasMore] = useState(false)
   const debounceRef = useRef(null)
+  const fetchReqIdRef = useRef(0)
   const activeLangs = useMemo(() => languages?.length ? languages : [language], [languages, language])
   const popularQueries = POPULAR_QUERIES[activeLangs[0]] || POPULAR_QUERIES.en
+
+  // Sync URL ?q= updates cleanly when navigating from SearchBar while on /songs
+  useEffect(() => {
+    setQuery(urlQuery)
+    setDebouncedQuery(urlQuery.trim())
+    setPage(0)
+  }, [urlQuery])
 
   // Load trending songs from modules for all selected languages on mount
   useEffect(() => {
@@ -59,27 +68,45 @@ export default function Songs() {
     return () => { isMounted = false }
   }, [activeLangs])
 
-  // Debounce
+  // Debounce search input cleanly
   useEffect(() => {
     clearTimeout(debounceRef.current)
-    if (!query.trim()) { setDebouncedQuery(''); return }
+    const trimmed = query.trim()
+    if (!trimmed) {
+      setDebouncedQuery('')
+      return
+    }
     debounceRef.current = setTimeout(() => {
-      setDebouncedQuery(query.trim())
+      setDebouncedQuery(trimmed)
       setPage(0)
-    }, 500)
+    }, 300)
+    return () => clearTimeout(debounceRef.current)
   }, [query])
 
+  const PAGE_SIZE = 30
   const fetchSongs = useCallback(async (q, pg, reset = false) => {
     if (!q) return
-    setLoading(true)
+    const reqId = ++fetchReqIdRef.current
+    if (reset) setLoading(true)
+    else setLoadingMore(true)
+
     try {
-      const result = await searchSongs(q, pg, 20)
+      const result = await searchSongs(q, pg, PAGE_SIZE)
+      if (reqId !== fetchReqIdRef.current) return
       const newSongs = result.results || []
-      setSongs(prev => reset ? newSongs : [...prev, ...newSongs])
-      setTotal(result.total || 0)
-      setHasMore((pg + 1) * 20 < (result.total || 0))
+      setSongs(prev => {
+        if (reset) return newSongs
+        const seen = new Set(prev.map(s => String(s.id)))
+        return [...prev, ...newSongs.filter(s => !seen.has(String(s.id)))]
+      })
+      const tot = result.total || newSongs.length
+      setTotal(tot)
+      setHasMore((pg + 1) * PAGE_SIZE < tot && newSongs.length > 0)
     } finally {
-      setLoading(false)
+      if (reqId === fetchReqIdRef.current) {
+        setLoading(false)
+        setLoadingMore(false)
+      }
     }
   }, [])
 
@@ -89,9 +116,10 @@ export default function Songs() {
   }, [debouncedQuery, fetchSongs])
 
   const handleLoadMore = () => {
+    if (loadingMore) return
     const next = page + 1
     setPage(next)
-    fetchSongs(debouncedQuery, next)
+    fetchSongs(debouncedQuery, next, false)
   }
 
   const displaySongs = debouncedQuery ? songs : trendingSongs
@@ -155,7 +183,7 @@ export default function Songs() {
         </div>
       )}
 
-      {/* Loading */}
+      {/* Loading (initial / new query only — keeps list smooth during Load More) */}
       {loading && (
         <Box sx={{ display: 'flex', justifyContent: 'center', mt: 4 }}>
           <CircularProgress sx={{ color: '#6c63ff' }} />
@@ -172,7 +200,7 @@ export default function Songs() {
             </div>
           ) : (
             displaySongs.map((s, i) => (
-              <SongListItem key={`${s.id}-${i}`} song={s} index={i + 1} />
+              <SongListItem key={`${s.id}-${i}`} song={s} index={i + 1} songList={displaySongs} />
             ))
           )}
         </div>
@@ -181,7 +209,9 @@ export default function Songs() {
       {/* Load more */}
       {hasMore && !loading && debouncedQuery && (
         <Box sx={{ display: 'flex', justifyContent: 'center', mt: 2 }}>
-          <button className="load-more-btn" onClick={handleLoadMore}>Load More</button>
+          <button className="load-more-btn" onClick={handleLoadMore} disabled={loadingMore}>
+            {loadingMore ? 'Loading...' : 'Load More'}
+          </button>
         </Box>
       )}
     </Box>

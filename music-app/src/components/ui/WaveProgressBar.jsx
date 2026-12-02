@@ -54,7 +54,9 @@ export default function WaveProgressBar({ progress, duration, onSeek, centerNode
         return heights;
     }, [duration]);
 
-    const currentPercent = (duration || 0) > 0 ? local / duration : 0;
+    const safeDuration = Number.isFinite(duration) && duration > 0 ? duration : 0;
+    const safeLocal = Number.isFinite(local) ? Math.max(0, Math.min(local, safeDuration || local)) : 0;
+    const currentPercent = safeDuration > 0 ? Math.min(1, safeLocal / safeDuration) : 0;
 
     return (
         <div className="wave-progress-root">
@@ -75,9 +77,10 @@ export default function WaveProgressBar({ progress, duration, onSeek, centerNode
             <input
                 type="range"
                 min={0}
-                max={duration || 0}
+                max={safeDuration > 0 ? safeDuration : 1}
                 step={0.1}
-                value={local}
+                disabled={safeDuration <= 0}
+                value={safeLocal}
                 onChange={handleChange}
                 onMouseUp={handleRelease}
                 onTouchEnd={handleRelease}
@@ -85,9 +88,9 @@ export default function WaveProgressBar({ progress, duration, onSeek, centerNode
             />
 
             <div className="wave-time-row">
-                <span className="wave-time-text">{formatTime(local)}</span>
+                <span className="wave-time-text">{formatTime(safeLocal)}</span>
                 {centerNode && <div className="wave-time-center">{centerNode}</div>}
-                <span className="wave-time-text">-{formatTime(Math.max(0, (duration || 0) - local))}</span>
+                <span className="wave-time-text">-{formatTime(Math.max(0, safeDuration - safeLocal))}</span>
             </div>
         </div>
     );

@@ -75,11 +75,13 @@ export default function Artists() {
   const { languages, language } = useLanguage()
   const navigate = useNavigate()
   const [artists, setArtists] = useState([])
+  const [defaultArtists, setDefaultArtists] = useState([])
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(true)
   const [searching, setSearching] = useState(false)
   const [followers, setFollowers] = useState({}) // id → followerCount
   const debounceRef = useRef(null)
+  const searchReqIdRef = useRef(0)
   const fetchedFollowers = useRef(new Set())
   const activeLangs = useMemo(() => languages?.length ? languages : [language], [languages, language])
 
@@ -90,6 +92,7 @@ export default function Artists() {
     getModulesMulti(apiLangs).then(results => {
       if (!isMounted) return
       const extracted = extractArtistsFromModules(results)
+      setDefaultArtists(extracted)
       setArtists(extracted)
       setLoading(false)
 
@@ -110,25 +113,31 @@ export default function Artists() {
   // ── Debounced search ──
   useEffect(() => {
     clearTimeout(debounceRef.current)
-    if (!query.trim()) return
+    const trimmed = query.trim()
+    if (!trimmed) {
+      searchReqIdRef.current++
+      setSearching(false)
+      setArtists(defaultArtists)
+      return
+    }
+    const reqId = ++searchReqIdRef.current
     debounceRef.current = setTimeout(async () => {
       setSearching(true)
-      const result = await searchArtists(query.trim(), 0, 36)
+      const result = await searchArtists(trimmed, 0, 36)
+      if (reqId !== searchReqIdRef.current) return
       setArtists(result.results || [])
       setSearching(false)
-    }, 450)
-  }, [query])
+    }, 300)
+    return () => clearTimeout(debounceRef.current)
+  }, [query, defaultArtists])
 
   const handleClearSearch = useCallback(() => {
+    clearTimeout(debounceRef.current)
+    searchReqIdRef.current++
     setQuery('')
-    // Reload from modules
-    setLoading(true)
-    const apiLangs = activeLangs.map(c => LANGUAGE_MAP[c] || c)
-    getModulesMulti(apiLangs).then(results => {
-      setArtists(extractArtistsFromModules(results))
-      setLoading(false)
-    })
-  }, [activeLangs])
+    setSearching(false)
+    setArtists(defaultArtists)
+  }, [defaultArtists])
 
   const isLoading = loading || searching
   const displayArtists = artists

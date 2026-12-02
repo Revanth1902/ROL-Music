@@ -6,7 +6,7 @@ import PlayArrowIcon from '@mui/icons-material/PlayArrow'
 import ShuffleIcon from '@mui/icons-material/Shuffle'
 import VerifiedIcon from '@mui/icons-material/Verified'
 import PeopleIcon from '@mui/icons-material/People'
-import { getArtistById, getArtistSongs } from '../api/apiService'
+import { getArtistById, getAllArtistSongs } from '../api/apiService'
 import { useAudioPlayer } from '../contexts/AudioPlayerContext'
 import { useQueue } from '../contexts/QueueContext'
 import SongListItem from '../components/common/SongListItem'
@@ -26,8 +26,6 @@ export default function ArtistDetail() {
     const [songs, setSongs] = useState([])
     const [loading, setLoading] = useState(true)
     const [songsLoading, setSongsLoading] = useState(false)
-    const [currentPage, setCurrentPage] = useState(0)
-    const [allLoaded, setAllLoaded] = useState(false)
     const [totalPages] = useState(10)
     const { playSong } = useAudioPlayer()
     const { playList } = useQueue()
@@ -52,55 +50,56 @@ export default function ArtistDetail() {
         return () => mc.removeEventListener('scroll', handleScroll)
     }, [])
 
-    // 1. Load artist profile
+    // Load artist profile + all 10 pages of songs immediately in parallel into a single list
     useEffect(() => {
         if (!id) return
-        let isMounted = true
-        getArtistById(id).then(a => {
-            if (!isMounted) return
-            setArtist(a)
-            setLoading(false)
-            // Show top songs immediately
-            if (a?.topSongs?.length) {
-                setSongs(a.topSongs)
-            }
-        })
-        return () => { isMounted = false }
-    }, [id])
-
-    // 2. As soon as artist loads, start fetching all 10 pages in the background
-    useEffect(() => {
-        if (!id || loading) return
         let cancelled = false
 
-        async function loadPages() {
-            setSongsLoading(true)
-            const all = []
-            for (let page = 1; page <= totalPages; page++) {
-                if (cancelled) break
-                const pageSongs = await getArtistSongs(id, page)
-                if (!pageSongs || pageSongs.length === 0) break
-                all.push(...pageSongs)
-                // Update songs list as each page loads (streaming UX)
-                if (!cancelled) {
-                    setSongs(prev => {
-                        // Deduplicate by id
-                        const seen = new Set(prev.map(s => s.id))
-                        const newOnes = pageSongs.filter(s => !seen.has(s.id))
-                        return [...prev, ...newOnes]
-                    })
-                    setCurrentPage(page)
+        const mergeUniqueSongs = (base, incoming) => {
+            const seen = new Set()
+            const merged = []
+            ;[...base, ...incoming].forEach(s => {
+                if (!s?.id) return
+                const sId = String(s.id)
+                if (!seen.has(sId)) {
+                    seen.add(sId)
+                    merged.push(s)
                 }
-            }
-            if (!cancelled) {
-                setSongsLoading(false)
-                setAllLoaded(true)
-            }
+            })
+            return merged
         }
 
-        loadPages()
+        requestAnimationFrame(() => {
+            if (cancelled) return
+            setLoading(true)
+            setSongsLoading(true)
+            setSongs([])
+        })
+
+        // 1. Artist profile + top songs
+        getArtistById(id).then(a => {
+            if (cancelled) return
+            setArtist(a)
+            setLoading(false)
+            if (a?.topSongs?.length) {
+                setSongs(prev => mergeUniqueSongs(prev, a.topSongs))
+            }
+        })
+
+        // 2. Fetch all 10 pages (0..9) in fast parallel batches into the same single list
+        getAllArtistSongs(id, totalPages, (batchSongs) => {
+            if (cancelled) return
+            setSongs(prev => mergeUniqueSongs(prev, batchSongs))
+        }).then((allPageSongs) => {
+            if (cancelled) return
+            setSongs(prev => mergeUniqueSongs(prev, allPageSongs || []))
+            setSongsLoading(false)
+        }).catch(() => {
+            if (!cancelled) setSongsLoading(false)
+        })
+
         return () => { cancelled = true }
-    }, [id, loading, totalPages])
+    }, [id, totalPages])
 
     const playAll = () => {
         if (!songs.length) return
