@@ -481,8 +481,21 @@ export default function FooterPlayer() {
   const activeLyricRef = useRef(null);
   const desktopActiveLyricRef = useRef(null);
   const desktopFsLyricRef = useRef(null);
+  const desktopLyricsContainerRef = useRef(null);
 
-  // Auto-scroll active lyrics
+  const desktopActiveLyricIdx = useMemo(() => {
+    if (!lyricsData?.synced?.length) return -1;
+    for (let i = 0; i < lyricsData.synced.length; i++) {
+      const lrc = lyricsData.synced[i];
+      const next = lyricsData.synced[i + 1];
+      if (progress >= lrc.time && (!next || progress < next.time)) {
+        return i;
+      }
+    }
+    return -1;
+  }, [lyricsData, progress]);
+
+  // Auto-scroll active lyrics (mobile)
   useEffect(() => {
     if (activeLyricRef.current && activeTab === 'lyrics' && !isDesktop) {
       activeLyricRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -495,11 +508,25 @@ export default function FooterPlayer() {
     }
   }, [progress, showDesktopLyrics]);
 
+  // Auto-scroll desktop fullscreen lyrics strictly inside its own scroll container (only when active line changes)
   useEffect(() => {
-    if (desktopFsLyricRef.current && openFull && isDesktop && desktopRightView === 'lyrics') {
-      desktopFsLyricRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const container = desktopLyricsContainerRef.current;
+    const el = desktopFsLyricRef.current;
+    if (!container || !el || !openFull || !isDesktop || desktopRightView !== 'lyrics' || desktopActiveLyricIdx < 0) return;
+
+    const targetTop = Math.max(
+      0,
+      el.offsetTop - (container.clientHeight / 2) + (el.offsetHeight / 2)
+    );
+    container.scrollTo({ top: targetTop, behavior: 'smooth' });
+  }, [desktopActiveLyricIdx, openFull, isDesktop, desktopRightView]);
+
+  // Reset desktop fullscreen lyrics scroll cleanly when track changes
+  useEffect(() => {
+    if (desktopLyricsContainerRef.current) {
+      desktopLyricsContainerRef.current.scrollTop = 0;
     }
-  }, [progress, openFull, isDesktop, desktopRightView]);
+  }, [current?.id]);
 
   // Escape key closes desktop fullscreen player
   useEffect(() => {
@@ -545,12 +572,15 @@ export default function FooterPlayer() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current, playing, queue, togglePlay]);
 
-  // Fetch Lyrics
+  // Fetch Lyrics (keyed by song ID/title so URL resolution doesn't double-fetch)
+  const currentId = current?.id;
+  const currentTitle = current?.title;
+  const currentArtist = current?.artistName;
   useEffect(() => {
-    if (!current) return;
+    if (!currentId && !currentTitle) return;
 
     let isMounted = true;
-    const cleanTitle = (current.title || "").replace(/\s*\(From.*?\)\s*/i, "").trim();
+    const cleanTitle = (currentTitle || "").replace(/\s*\(From.*?\)\s*/i, "").trim();
 
     const fetchLyrics = async () => {
       setLyricsData(null);
@@ -565,7 +595,7 @@ export default function FooterPlayer() {
 
         if (data && data.length > 0) {
           const searchTitle = cleanTitle.toLowerCase();
-          const searchArtist = (current.artistName || "").toLowerCase();
+          const searchArtist = (currentArtist || "").toLowerCase();
 
           let track = data[0];
           let bestScore = -1;
@@ -621,7 +651,7 @@ export default function FooterPlayer() {
     fetchLyrics();
 
     return () => { isMounted = false; };
-  }, [current]);
+  }, [currentId, currentTitle, currentArtist]);
 
   // ===================== MARQUEE =====================
   useEffect(() => {
@@ -1171,7 +1201,7 @@ export default function FooterPlayer() {
             {/* ── RIGHT COLUMN: Live Lyrics (Default) or Up Next Queue ── */}
             <div className="desktop-fs-right">
               {desktopRightView === 'lyrics' ? (
-                <div className="desktop-fs-lyrics-scroll">
+                <div className="desktop-fs-lyrics-scroll" ref={desktopLyricsContainerRef}>
                   {lyricsLoading && (
                     <div className="desktop-fs-lyrics-empty">
                       <CircularProgress size={28} sx={{ color: 'rgba(255,255,255,0.75)', mb: 2 }} />
@@ -1196,8 +1226,8 @@ export default function FooterPlayer() {
                   {!lyricsLoading && !lyricsError && lyricsData?.synced && (
                     <div className="desktop-fs-lyrics-list">
                       {lyricsData.synced.map((lrc, i) => {
-                        const isActive = progress >= lrc.time && (!lyricsData.synced[i + 1] || progress < lyricsData.synced[i + 1].time);
-                        const isPast = progress > lrc.time && !isActive;
+                        const isActive = i === desktopActiveLyricIdx;
+                        const isPast = desktopActiveLyricIdx >= 0 ? i < desktopActiveLyricIdx : progress > lrc.time;
                         return (
                           <p
                             key={i}

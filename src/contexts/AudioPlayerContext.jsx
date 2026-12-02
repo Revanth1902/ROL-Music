@@ -75,6 +75,7 @@ export const AudioPlayerProvider = ({ children }) => {
   const playStartedAtRef = useRef(0);
   const retriedIdsRef = useRef(new Set());
   const stallTimerRef = useRef(null);
+  const isSwitchingTrackRef = useRef(false);
 
   const currentRef = useRef(current);
   const queueRef = useRef(queue);
@@ -231,7 +232,8 @@ export const AudioPlayerProvider = ({ children }) => {
     }
 
     const audio = audioRef.current;
-    // Stop cleanly before swapping source so old timeupdate/ended events cannot fire
+    // Stop cleanly before swapping source so old timeupdate/ended/pause events cannot flicker UI
+    isSwitchingTrackRef.current = true;
     try {
       audio.pause();
     } catch {}
@@ -244,6 +246,7 @@ export const AudioPlayerProvider = ({ children }) => {
     audio.volume = isMuted ? 0 : volume;
     audio.src = song.src;
     audio.load();
+    isSwitchingTrackRef.current = false;
 
     // Watchdog: never get stuck endlessly buffering
     stallTimerRef.current = setTimeout(() => {
@@ -355,8 +358,8 @@ export const AudioPlayerProvider = ({ children }) => {
     };
 
     const onPause = () => {
-      // Keep UI paused state accurate if OS/headphones paused it
-      if (!audio.ended && playReqIdRef.current > 0) {
+      // Keep UI paused state accurate if OS/headphones paused it (ignore during track swaps)
+      if (!audio.ended && !isSwitchingTrackRef.current && playReqIdRef.current > 0) {
         setPlaying(false);
       }
     };
