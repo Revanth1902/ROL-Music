@@ -5,7 +5,8 @@ import { searchArtists, searchAlbums } from "../../api/apiService";
 import { downloadSongWithMetadata, subscribeDownloadProgress } from "../../utils/downloadSong";
 import { Capacitor } from "@capacitor/core";
 import { App as CapApp } from "@capacitor/app";
-import { Box, Typography, Menu, MenuItem, LinearProgress, CircularProgress, Dialog, DialogTitle, DialogContent, TextField, Button, IconButton, Grow } from "@mui/material";
+import { Box, Typography, Menu, MenuItem, LinearProgress, CircularProgress, Dialog, DialogTitle, DialogContent, TextField, Button, IconButton, Grow, useMediaQuery } from "@mui/material";
+import OpenInFullRoundedIcon from "@mui/icons-material/OpenInFullRounded";
 import PlaylistAddIcon from "@mui/icons-material/PlaylistAdd";
 import PlaylistAddCheckIcon from "@mui/icons-material/PlaylistAddCheck";
 import LockIcon from "@mui/icons-material/Lock";
@@ -55,6 +56,14 @@ import { saveSongOffline, isSongSavedOffline } from "../../utils/offlineStorage"
 import "../styles/footerPlayer.css";
 
 
+function formatSec(sec) {
+  if (sec == null || !Number.isFinite(sec) || sec < 0) return "0:00";
+  const whole = Math.floor(sec);
+  const s = (whole % 60).toString().padStart(2, "0");
+  const m = Math.floor(whole / 60);
+  return `${m}:${s}`;
+}
+
 // ===================== MAIN COMPONENT =====================
 export default function FooterPlayer() {
 
@@ -74,6 +83,8 @@ export default function FooterPlayer() {
   const [lyricsError, setLyricsError] = useState(false);
   const [showDesktopLyrics, setShowDesktopLyrics] = useState(false);
   const [activeTab, setActiveTab] = useState('song'); // 'song' | 'queue' | 'lyrics'
+  const [desktopRightView, setDesktopRightView] = useState('lyrics'); // 'lyrics' | 'queue'
+  const isDesktop = useMediaQuery('(min-width: 769px)');
 
   const [showVisualizer, setShowVisualizer] = useState(true);
   const [isSavedOffline, setIsSavedOffline] = useState(false);
@@ -469,19 +480,36 @@ export default function FooterPlayer() {
 
   const activeLyricRef = useRef(null);
   const desktopActiveLyricRef = useRef(null);
+  const desktopFsLyricRef = useRef(null);
 
   // Auto-scroll active lyrics
   useEffect(() => {
-    if (activeLyricRef.current && activeTab === 'lyrics') {
+    if (activeLyricRef.current && activeTab === 'lyrics' && !isDesktop) {
       activeLyricRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-  }, [progress, activeTab]);
+  }, [progress, activeTab, isDesktop]);
 
   useEffect(() => {
     if (desktopActiveLyricRef.current && showDesktopLyrics) {
       desktopActiveLyricRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
   }, [progress, showDesktopLyrics]);
+
+  useEffect(() => {
+    if (desktopFsLyricRef.current && openFull && isDesktop && desktopRightView === 'lyrics') {
+      desktopFsLyricRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [progress, openFull, isDesktop, desktopRightView]);
+
+  // Escape key closes desktop fullscreen player
+  useEffect(() => {
+    if (!openFull || !isDesktop) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') closeFullscreen();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [openFull, isDesktop, closeFullscreen]);
 
   // ===================== AUTO-OPEN FULLSCREEN (MOBILE FIRST PLAY) =====================
   useEffect(() => {
@@ -925,12 +953,376 @@ export default function FooterPlayer() {
               title={`Volume: ${Math.round((isMuted ? 0 : volume) * 100)}%`}
             />
           </div>
+
+          <button
+            className="fp-ctrl-btn"
+            onClick={() => setOpenFull(true)}
+            title="Full Screen Now Playing"
+          >
+            <OpenInFullRoundedIcon sx={{ fontSize: '1.05rem' }} />
+          </button>
         </Box>
       </Box>
 
 
-      {/* MOBILE FULLSCREEN PLAYER — PREMIUM */}
-      {openFull && (
+      {/* DESKTOP / LAPTOP FULLSCREEN PLAYER — APPLE MUSIC SPLIT LAYOUT (min-width: 769px only) */}
+      {openFull && isDesktop && (
+        <div className="desktop-fs-player">
+          <div className="desktop-fs-bg">
+            <img src={current.cover} className="desktop-fs-bg-img" alt="" aria-hidden />
+            <div className="desktop-fs-bg-overlay" />
+          </div>
+
+          <button
+            type="button"
+            className="desktop-fs-close-btn"
+            onClick={closeFullscreen}
+            title="Close Fullscreen (Esc)"
+            aria-label="Close Fullscreen"
+          >
+            <CloseIcon sx={{ fontSize: '1.35rem' }} />
+          </button>
+
+          <div className="desktop-fs-layout">
+            {/* ── LEFT COLUMN: Artwork, Meta, Seek, Controls, Volume ── */}
+            <div className="desktop-fs-left">
+              <div className="desktop-fs-art-wrap">
+                <img
+                  src={current.cover}
+                  className="desktop-fs-art"
+                  alt={current.title}
+                  onError={e => { e.target.src = `https://ui-avatars.com/api/?name=♪&background=1a1040&color=a78bfa&size=500`; }}
+                />
+              </div>
+
+              <div className="desktop-fs-info-row">
+                <div className="desktop-fs-info-text">
+                  <div className="desktop-fs-title">{current.title}</div>
+                  <div className="desktop-fs-sub">
+                    {current.album && (
+                      <>
+                        <span
+                          className="desktop-fs-link"
+                          role="button"
+                          tabIndex={0}
+                          onClick={handleAlbumClick}
+                        >
+                          {current.album}
+                        </span>
+                        <span className="desktop-fs-sep"> — </span>
+                      </>
+                    )}
+                    {artistList && artistList.length > 0 ? (
+                      artistList.map((artist, idx) => (
+                        <React.Fragment key={artist.name + idx}>
+                          <span
+                            className="desktop-fs-link"
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => handleArtistClick(artist)}
+                          >
+                            {artist.name}
+                          </span>
+                          {idx < artistList.length - 1 && <span>, </span>}
+                        </React.Fragment>
+                      ))
+                    ) : (
+                      <span>{current.artistName}</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="desktop-fs-info-actions">
+                  <button
+                    type="button"
+                    className={`desktop-fs-circle-btn ${isLiked ? 'liked' : ''} ${likeAnim ? 'fs-like-pop' : ''}`}
+                    onClick={handleLike}
+                    title={loginType === 'user' ? (isLiked ? 'Unlike song' : 'Like song') : 'Log in to like song'}
+                    aria-label={isLiked ? 'Unlike song' : 'Like song'}
+                  >
+                    {isLikeLoading ? (
+                      <CircularProgress size={16} thickness={4.5} sx={{ color: '#ff3366' }} />
+                    ) : isLiked ? (
+                      <FavoriteIcon sx={{ fontSize: '1.1rem', color: '#ff3366' }} />
+                    ) : (
+                      <FavoriteBorderIcon sx={{ fontSize: '1.1rem' }} />
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    className="desktop-fs-circle-btn"
+                    onClick={handleOpenPlaylist}
+                    title={loginType === 'user' ? 'Add to Playlist' : 'Log in to add to playlist'}
+                    aria-label="Add to Playlist"
+                  >
+                    <PlaylistAddIcon sx={{ fontSize: '1.1rem' }} />
+                  </button>
+
+                  <div className="desktop-fs-circle-wrap">
+                    <ThreeDotMenu song={current} />
+                  </div>
+                </div>
+              </div>
+
+              {/* Sleek Seekbar */}
+              <div className="desktop-fs-seek-wrap">
+                <input
+                  type="range"
+                  min={0}
+                  max={duration > 0 ? duration : 1}
+                  step={0.1}
+                  disabled={!duration}
+                  value={duration > 0 ? Math.min(progress, duration) : 0}
+                  onChange={(e) => seek(Number(e.target.value))}
+                  className="desktop-fs-range"
+                  style={{ '--dfs-progress': `${duration > 0 ? Math.min(100, (progress / duration) * 100) : 0}%` }}
+                />
+                <div className="desktop-fs-time-row">
+                  <span>{formatSec(progress)}</span>
+                  <span>-{formatSec(Math.max(0, (duration || 0) - progress))}</span>
+                </div>
+              </div>
+
+              {/* Primary Playback Controls */}
+              <div className="desktop-fs-controls">
+                <button
+                  type="button"
+                  className={`desktop-fs-ctrl ${isShuffle ? 'active' : ''}`}
+                  onClick={toggleShuffle}
+                  title={isShuffle ? 'Shuffle On' : 'Shuffle Off'}
+                >
+                  <ShuffleIcon sx={{ fontSize: '1.35rem' }} />
+                </button>
+
+                <button
+                  type="button"
+                  className="desktop-fs-ctrl desktop-fs-skip"
+                  onClick={playPrevious}
+                  title="Previous"
+                >
+                  <SkipPreviousIcon sx={{ fontSize: '2.25rem' }} />
+                </button>
+
+                <button
+                  type="button"
+                  className="desktop-fs-play-btn"
+                  onClick={togglePlay}
+                  title={playing ? 'Pause' : 'Play'}
+                >
+                  {audioLoading ? (
+                    <CircularProgress size={26} thickness={4} sx={{ color: '#ffffff' }} />
+                  ) : playing ? (
+                    <PauseIcon sx={{ fontSize: '2.6rem' }} />
+                  ) : (
+                    <PlayArrowIcon sx={{ fontSize: '2.6rem' }} />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  className="desktop-fs-ctrl desktop-fs-skip"
+                  onClick={playNext}
+                  title="Next"
+                >
+                  <SkipNextIcon sx={{ fontSize: '2.25rem' }} />
+                </button>
+
+                <button
+                  type="button"
+                  className={`desktop-fs-ctrl ${loop ? 'active' : ''}`}
+                  onClick={toggleLoop}
+                  title={loop ? 'Repeat On' : 'Repeat Off'}
+                >
+                  <RepeatIcon sx={{ fontSize: '1.35rem' }} />
+                </button>
+              </div>
+
+              {/* Bottom Volume Bar */}
+              <div className="desktop-fs-volume-row">
+                <button
+                  type="button"
+                  className="desktop-fs-vol-btn"
+                  onClick={toggleMute}
+                  title={isMuted ? 'Unmute' : 'Mute'}
+                >
+                  {isMuted || volume === 0 ? (
+                    <VolumeOffIcon sx={{ fontSize: '1.05rem' }} />
+                  ) : volume < 0.5 ? (
+                    <VolumeDownIcon sx={{ fontSize: '1.05rem' }} />
+                  ) : (
+                    <VolumeUpIcon sx={{ fontSize: '1.05rem' }} />
+                  )}
+                </button>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.01"
+                  value={isMuted ? 0 : volume}
+                  onChange={(e) => setVolume(parseFloat(e.target.value))}
+                  className="desktop-fs-range desktop-fs-vol-range"
+                  style={{ '--dfs-progress': `${(isMuted ? 0 : volume) * 100}%` }}
+                  title={`Volume: ${Math.round((isMuted ? 0 : volume) * 100)}%`}
+                />
+              </div>
+            </div>
+
+            {/* ── RIGHT COLUMN: Live Lyrics (Default) or Up Next Queue ── */}
+            <div className="desktop-fs-right">
+              {desktopRightView === 'lyrics' ? (
+                <div className="desktop-fs-lyrics-scroll">
+                  {lyricsLoading && (
+                    <div className="desktop-fs-lyrics-empty">
+                      <CircularProgress size={28} sx={{ color: 'rgba(255,255,255,0.75)', mb: 2 }} />
+                      <p>Fetching synced lyrics...</p>
+                    </div>
+                  )}
+
+                  {lyricsError && !lyricsLoading && (
+                    <div className="desktop-fs-lyrics-empty">
+                      <LyricsIcon sx={{ fontSize: '2.6rem', opacity: 0.35, mb: 1.5 }} />
+                      <p className="desktop-fs-empty-head">Lyrics unavailable for this song</p>
+                      <button
+                        type="button"
+                        className="desktop-fs-switch-queue-btn"
+                        onClick={() => setDesktopRightView('queue')}
+                      >
+                        View Up Next Queue ({queue.length})
+                      </button>
+                    </div>
+                  )}
+
+                  {!lyricsLoading && !lyricsError && lyricsData?.synced && (
+                    <div className="desktop-fs-lyrics-list">
+                      {lyricsData.synced.map((lrc, i) => {
+                        const isActive = progress >= lrc.time && (!lyricsData.synced[i + 1] || progress < lyricsData.synced[i + 1].time);
+                        const isPast = progress > lrc.time && !isActive;
+                        return (
+                          <p
+                            key={i}
+                            ref={isActive ? desktopFsLyricRef : null}
+                            className={`desktop-fs-lyric-line ${isActive ? 'active' : isPast ? 'past' : ''}`}
+                            onClick={() => seek(lrc.time)}
+                            title="Click to jump to this line"
+                          >
+                            {lrc.text || '♪'}
+                          </p>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {!lyricsLoading && !lyricsError && !lyricsData?.synced && lyricsData?.plain && (
+                    <div className="desktop-fs-lyrics-list">
+                      {lyricsData.plain.split('\n').map((line, idx) => (
+                        <p key={idx} className="desktop-fs-lyric-line plain">
+                          {line || '\u00A0'}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+
+                  {!lyricsLoading && !lyricsError && !lyricsData?.synced && !lyricsData?.plain && (
+                    <div className="desktop-fs-lyrics-empty">
+                      <p className="desktop-fs-empty-head">No lyrics found</p>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="desktop-fs-queue-panel">
+                  <div className="desktop-fs-queue-head">
+                    <h3>Up Next — {queue.length} songs</h3>
+                    <button
+                      type="button"
+                      className={`desktop-fs-autoplay-pill ${isAutoPlay ? 'active' : ''}`}
+                      onClick={toggleAutoPlay}
+                    >
+                      <AutoAwesomeIcon sx={{ fontSize: '0.9rem' }} />
+                      Autoplay: {isAutoPlay ? 'ON' : 'OFF'}
+                    </button>
+                  </div>
+                  <div className="desktop-fs-queue-list">
+                    {queue.length === 0 ? (
+                      <div className="desktop-fs-lyrics-empty">
+                        <QueueMusicIcon sx={{ fontSize: '2.4rem', opacity: 0.3, mb: 1 }} />
+                        <p>Queue is empty</p>
+                      </div>
+                    ) : (
+                      queue.map((track, i) => (
+                        <div
+                          key={`${track.id}-${i}`}
+                          className="desktop-fs-queue-item"
+                          onClick={() => {
+                            if (current) pushToHistory(current);
+                            playSong(track, false);
+                            setQueue(queue.slice(i + 1));
+                          }}
+                        >
+                          <img
+                            src={track.cover}
+                            alt={track.title}
+                            className="desktop-fs-queue-img"
+                            onError={e => { e.target.style.display = 'none'; }}
+                          />
+                          <div className="desktop-fs-queue-meta">
+                            <div className="desktop-fs-queue-title">{track.title}</div>
+                            <div className="desktop-fs-queue-artist">{track.artistName}</div>
+                          </div>
+                          <button
+                            type="button"
+                            className="desktop-fs-queue-rm"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeFromQueue(track.id);
+                            }}
+                            title="Remove"
+                          >
+                            <CloseIcon sx={{ fontSize: '0.95rem' }} />
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Bottom-Right Floating Corner Switcher (Lyrics / Queue / Download) */}
+          <div className="desktop-fs-corner-actions">
+            <button
+              type="button"
+              className={`desktop-fs-corner-btn ${desktopRightView === 'lyrics' ? 'active' : ''}`}
+              onClick={() => setDesktopRightView('lyrics')}
+              title="Lyrics"
+            >
+              <LyricsIcon sx={{ fontSize: '1.2rem' }} />
+            </button>
+            <button
+              type="button"
+              className={`desktop-fs-corner-btn ${desktopRightView === 'queue' ? 'active' : ''}`}
+              onClick={() => setDesktopRightView('queue')}
+              title={`Up Next Queue (${queue.length})`}
+            >
+              <QueueMusicIcon sx={{ fontSize: '1.2rem' }} />
+              {queue.length > 0 && <span className="desktop-fs-corner-badge">{queue.length}</span>}
+            </button>
+            <button
+              type="button"
+              className="desktop-fs-corner-btn"
+              onClick={() => downloadSong(current)}
+              title="Download MP3"
+            >
+              <DownloadIcon sx={{ fontSize: '1.15rem' }} />
+            </button>
+          </div>
+        </div>
+      )}
+
+
+      {/* MOBILE FULLSCREEN PLAYER — PREMIUM (untouched mobile phone layout) */}
+      {openFull && !isDesktop && (
         <div className="fullscreen-player" onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
           {/* ── Blurred background ── */}
           <div className="fs-bg">

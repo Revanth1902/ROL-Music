@@ -3,6 +3,11 @@ import React, { createContext, useContext, useState, useCallback } from 'react'
 
 const QueueContext = createContext()
 
+const getTrackId = (s) => {
+  if (!s) return ''
+  return String(s.sourceId || s.id || s._id || '')
+}
+
 function shuffleArray(array) {
   const arr = [...array]
   for (let i = arr.length - 1; i > 0; i--) {
@@ -22,10 +27,10 @@ export const QueueProvider = ({ children }) => {
 
   const pushToHistory = useCallback((song) => {
     if (!song) return
-    const sId = song.id || song.sourceId || song._id
+    const sId = getTrackId(song)
     if (!sId) return
     setHistoryQueue(prev => {
-      if (prev.length > 0 && (prev[prev.length - 1].id === sId)) return prev
+      if (prev.length > 0 && getTrackId(prev[prev.length - 1]) === sId) return prev
       return [...prev, song].slice(-60)
     })
   }, [])
@@ -47,14 +52,12 @@ export const QueueProvider = ({ children }) => {
     setIsShuffle(prev => {
       const nextShuffle = !prev
       if (nextShuffle) {
-        // Turning shuffle ON: save original queue and shuffle active queue
         setOriginalQueue([...queue])
         setQueue(shuffleArray(queue))
       } else {
-        // Turning shuffle OFF: restore original queue order (excluding played tracks)
         if (originalQueue.length > 0) {
-          const activeIds = new Set(queue.map(s => s.id))
-          const restored = originalQueue.filter(s => activeIds.has(s.id))
+          const activeIds = new Set(queue.map(getTrackId).filter(Boolean))
+          const restored = originalQueue.filter(s => activeIds.has(getTrackId(s)))
           setQueue(restored.length > 0 ? restored : queue)
         }
       }
@@ -63,47 +66,48 @@ export const QueueProvider = ({ children }) => {
   }, [queue, originalQueue])
 
   const playList = useCallback((rawSongList, startSong = null, shuffleMode = false, playSongFn = null) => {
-    if (!rawSongList || rawSongList.length === 0) return
+    if (!rawSongList || rawSongList.length === 0) return null
 
-    // Deduplicate playlist songs by ID and core title
+    // Deduplicate & normalize track IDs cleanly
     const seenIds = new Set()
     const songList = []
-    for (const s of rawSongList) {
-      if (!s) continue
-      const sId = String(s.id || s.sourceId || s._id || '')
+    for (const raw of rawSongList) {
+      if (!raw) continue
+      const s = raw.song || raw
+      const sId = getTrackId(s)
       if (sId && seenIds.has(sId)) continue
       if (sId) seenIds.add(sId)
-      songList.push(s)
+      songList.push(sId && !s.id ? { ...s, id: sId } : s)
     }
 
-    if (songList.length === 0) return
+    if (songList.length === 0) return null
 
     let firstTrack = startSong
+    const startId = getTrackId(firstTrack)
     let remaining = []
 
     if (shuffleMode) {
       setIsShuffle(true)
       const listCopy = [...songList]
-      if (firstTrack) {
-        const remainingTrackList = listCopy.filter(s => s.id !== firstTrack.id)
+      if (firstTrack && startId) {
+        const remainingTrackList = listCopy.filter(s => getTrackId(s) !== startId)
         remaining = shuffleArray(remainingTrackList)
         setOriginalQueue(remainingTrackList)
       } else {
         const shuffled = shuffleArray(listCopy)
         firstTrack = shuffled[0]
         remaining = shuffled.slice(1)
-        const idxInOrig = listCopy.findIndex(s => s.id === firstTrack.id)
-        setOriginalQueue(idxInOrig >= 0 ? listCopy.slice(idxInOrig + 1) : listCopy.slice(1))
+        const fId = getTrackId(firstTrack)
+        const idxInOrig = listCopy.findIndex(s => getTrackId(s) === fId)
+        setOriginalQueue(idxInOrig >= 0 ? listCopy.filter((_, idx) => idx !== idxInOrig) : listCopy.slice(1))
       }
+      setHistoryQueue([])
     } else {
-      if (firstTrack) {
-        const idx = songList.findIndex(s => s.id === firstTrack.id)
-        remaining = idx >= 0 ? songList.slice(idx + 1) : []
-        if (idx > 0) {
-          setHistoryQueue(songList.slice(0, idx))
-        } else {
-          setHistoryQueue([])
-        }
+      setIsShuffle(false)
+      if (firstTrack && startId) {
+        const idx = songList.findIndex(s => getTrackId(s) === startId)
+        remaining = idx >= 0 ? songList.slice(idx + 1) : songList.filter(s => getTrackId(s) !== startId)
+        setHistoryQueue(idx > 0 ? songList.slice(0, idx) : [])
       } else {
         firstTrack = songList[0]
         remaining = songList.slice(1)
@@ -122,34 +126,29 @@ export const QueueProvider = ({ children }) => {
   }, [])
 
   const addToQueue = (song) => {
-    if (!song || (!song.id && !song.sourceId && !song._id)) return
-    const sId = String(song.id || song.sourceId || song._id)
+    const sId = getTrackId(song)
+    if (!song || !sId) return
     setQueue((q) => {
-      if (q.some(s => String(s.id || s.sourceId || s._id) === sId)) return q
+      if (q.some(s => getTrackId(s) === sId)) return q
       return [...q, song]
     })
     setOriginalQueue((q) => {
-      if (q.some(s => String(s.id || s.sourceId || s._id) === sId)) return q
+      if (q.some(s => getTrackId(s) === sId)) return q
       return [...q, song]
     })
   }
 
   const addNext = (song) => {
-    if (!song || (!song.id && !song.sourceId && !song._id)) return
-    const sId = String(song.id || song.sourceId || song._id)
-    setQueue((q) => {
-      const filtered = q.filter(s => String(s.id || s.sourceId || s._id) !== sId)
-      return [song, ...filtered]
-    })
-    setOriginalQueue((q) => {
-      const filtered = q.filter(s => String(s.id || s.sourceId || s._id) !== sId)
-      return [song, ...filtered]
-    })
+    const sId = getTrackId(song)
+    if (!song || !sId) return
+    setQueue((q) => [song, ...q.filter(s => getTrackId(s) !== sId)])
+    setOriginalQueue((q) => [song, ...q.filter(s => getTrackId(s) !== sId)])
   }
 
   const removeFromQueue = (id) => {
-    setQueue((q) => q.filter(s => s.id !== id))
-    setOriginalQueue((q) => q.filter(s => s.id !== id))
+    const target = String(id || '')
+    setQueue((q) => q.filter(s => getTrackId(s) !== target && String(s.id || '') !== target))
+    setOriginalQueue((q) => q.filter(s => getTrackId(s) !== target && String(s.id || '') !== target))
   }
 
   const clearQueue = () => {
@@ -194,4 +193,3 @@ export const QueueProvider = ({ children }) => {
 }
 
 export const useQueue = () => useContext(QueueContext)
-

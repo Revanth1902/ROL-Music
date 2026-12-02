@@ -301,7 +301,7 @@ export default function SearchBar() {
                 <div
                   key={`pl-${p.id}-${idx}`}
                   className="search-item"
-                  onClick={() => { navigate(`/saavn-playlist/${p.id}`); setOpen(false) }}
+                  onClick={() => { navigate(`/playlist/${p.id}`); setOpen(false) }}
                 >
                   <img
                     src={p.cover || ''}

@@ -2096,3 +2096,611 @@
       padding: 10px 16px max(14px, env(safe-area-inset-bottom, 14px)) !important;
     }
   }
+
+  /* ══════════════════════════════════════════════════════════════
+     DESKTOP / LAPTOP FULLSCREEN PLAYER (Apple Music Split Layout)
+     Strictly scoped to min-width: 769px so phone view is untouched
+     ══════════════════════════════════════════════════════════════ */
+  @media (min-width: 769px) {
+    .desktop-fs-player {
+      position: fixed;
+      inset: 0;
+      z-index: 3200;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      background: #090b14;
+      animation: desktopFsFadeIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes desktopFsFadeIn {
+      from {
+        opacity: 0;
+        transform: scale(0.985);
+      }
+      to {
+        opacity: 1;
+        transform: scale(1);
+      }
+    }
+
+    .desktop-fs-bg {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    .desktop-fs-bg-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      filter: blur(90px) saturate(1.65) brightness(0.42);
+      transform: scale(1.2);
+      transition: opacity 0.6s ease;
+    }
+
+    .desktop-fs-bg-overlay {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 25% 45%, rgba(0, 0, 0, 0.12) 0%, rgba(8, 10, 18, 0.72) 100%);
+    }
+
+    .desktop-fs-close-btn {
+      position: absolute;
+      top: 24px;
+      left: 28px;
+      z-index: 5;
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(255, 255, 255, 0.1);
+      color: rgba(255, 255, 255, 0.85);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      backdrop-filter: blur(12px);
+      transition: background 0.2s ease, transform 0.18s ease, color 0.2s ease;
+    }
+
+    .desktop-fs-close-btn:hover {
+      background: rgba(255, 255, 255, 0.2);
+      color: #ffffff;
+      transform: scale(1.06);
+    }
+
+    .desktop-fs-layout {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      max-width: 1280px;
+      height: 100%;
+      max-height: 820px;
+      padding: 48px 64px;
+      box-sizing: border-box;
+      display: grid;
+      grid-template-columns: minmax(300px, 410px) 1fr;
+      align-items: center;
+      gap: clamp(40px, 6vw, 96px);
+    }
+
+    /* ── Left Column ── */
+    .desktop-fs-left {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      width: 100%;
+      max-width: 410px;
+      margin: 0 auto;
+    }
+
+    .desktop-fs-art-wrap {
+      width: min(100%, 40vh, 380px);
+      aspect-ratio: 1 / 1;
+      margin: 0 auto 24px;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    }
+
+    .desktop-fs-art {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .desktop-fs-info-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+
+    .desktop-fs-info-text {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .desktop-fs-title {
+      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 1.25rem;
+      font-weight: 800;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-bottom: 2px;
+    }
+
+    .desktop-fs-sub {
+      font-size: 0.92rem;
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.68);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .desktop-fs-link {
+      cursor: pointer;
+      transition: color 0.16s ease, text-decoration 0.16s ease;
+    }
+
+    .desktop-fs-link:hover {
+      color: #ffffff;
+      text-decoration: underline;
+    }
+
+    .desktop-fs-info-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .desktop-fs-circle-btn,
+    .desktop-fs-circle-wrap .tdm-trigger {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(255, 255, 255, 0.14);
+      color: rgba(255, 255, 255, 0.9);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.18s ease, transform 0.18s ease;
+    }
+
+    .desktop-fs-circle-btn:hover,
+    .desktop-fs-circle-wrap .tdm-trigger:hover {
+      background: rgba(255, 255, 255, 0.25);
+      transform: scale(1.06);
+    }
+
+    .desktop-fs-circle-btn.liked {
+      background: rgba(255, 51, 102, 0.2);
+    }
+
+    /* Seek & Volume Sliders */
+    .desktop-fs-seek-wrap {
+      width: 100%;
+      margin-bottom: 16px;
+    }
+
+    .desktop-fs-range {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 4px;
+      border-radius: 9999px;
+      background: linear-gradient(
+        90deg,
+        #ffffff var(--dfs-progress, 0%),
+        rgba(255, 255, 255, 0.24) var(--dfs-progress, 0%)
+      );
+      outline: none;
+      cursor: pointer;
+      transition: height 0.15s ease;
+    }
+
+    .desktop-fs-range:hover {
+      height: 6px;
+    }
+
+    .desktop-fs-range::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+    }
+
+    .desktop-fs-range::-moz-range-thumb {
+      width: 12px;
+      height: 12px;
+      border: none;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+    }
+
+    .desktop-fs-time-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: rgba(255, 255, 255, 0.55);
+      margin-top: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Playback Controls */
+    .desktop-fs-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      margin-bottom: 20px;
+    }
+
+    .desktop-fs-ctrl {
+      background: none;
+      border: none;
+      color: rgba(255, 255, 255, 0.72);
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: color 0.18s ease, transform 0.16s ease, background 0.18s ease;
+    }
+
+    .desktop-fs-ctrl:hover {
+      color: #ffffff;
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .desktop-fs-ctrl.active {
+      color: #ff3b5c;
+    }
+
+    .desktop-fs-skip {
+      color: #ffffff;
+    }
+
+    .desktop-fs-play-btn {
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      border: none;
+      background: transparent;
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.18s ease, background 0.18s ease;
+    }
+
+    .desktop-fs-play-btn:hover {
+      background: rgba(255, 255, 255, 0.12);
+      transform: scale(1.06);
+    }
+
+    /* Volume Bar */
+    .desktop-fs-volume-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .desktop-fs-vol-btn {
+      background: none;
+      border: none;
+      color: rgba(255, 255, 255, 0.72);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 4px;
+    }
+
+    .desktop-fs-vol-btn:hover {
+      color: #ffffff;
+    }
+
+    /* ── Right Column (Lyrics / Queue) ── */
+    .desktop-fs-right {
+      height: 100%;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .desktop-fs-lyrics-scroll {
+      height: 100%;
+      overflow-y: auto;
+      padding: 18vh 16px;
+      scrollbar-width: none;
+      -webkit-mask-image: linear-gradient(
+        to bottom,
+        transparent 0%,
+        #000 14%,
+        #000 84%,
+        transparent 100%
+      );
+      mask-image: linear-gradient(
+        to bottom,
+        transparent 0%,
+        #000 14%,
+        #000 84%,
+        transparent 100%
+      );
+    }
+
+    .desktop-fs-lyrics-scroll::-webkit-scrollbar {
+      display: none;
+    }
+
+    .desktop-fs-lyrics-list {
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    .desktop-fs-lyric-line {
+      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: clamp(1.45rem, 2.2vw, 2.1rem);
+      font-weight: 800;
+      line-height: 1.32;
+      color: rgba(255, 255, 255, 0.34);
+      margin: 0;
+      cursor: pointer;
+      transition: color 0.35s ease, transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), filter 0.35s ease;
+      transform-origin: left center;
+      user-select: none;
+    }
+
+    .desktop-fs-lyric-line:hover {
+      color: rgba(255, 255, 255, 0.78);
+    }
+
+    .desktop-fs-lyric-line.active {
+      color: #ffffff;
+      transform: scale(1.02);
+      text-shadow: 0 2px 24px rgba(255, 255, 255, 0.25);
+    }
+
+    .desktop-fs-lyric-line.past {
+      color: rgba(255, 255, 255, 0.24);
+    }
+
+    .desktop-fs-lyric-line.plain {
+      color: rgba(255, 255, 255, 0.85);
+      font-size: clamp(1.2rem, 1.6vw, 1.5rem);
+      font-weight: 700;
+      cursor: default;
+    }
+
+    .desktop-fs-lyrics-empty {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      color: rgba(255, 255, 255, 0.55);
+    }
+
+    .desktop-fs-empty-head {
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: rgba(255, 255, 255, 0.82);
+      margin: 0 0 14px;
+    }
+
+    .desktop-fs-switch-queue-btn {
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+      padding: 8px 18px;
+      border-radius: 9999px;
+      font-weight: 600;
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: background 0.2s ease;
+    }
+
+    .desktop-fs-switch-queue-btn:hover {
+      background: rgba(255, 255, 255, 0.2);
+    }
+
+    /* Queue panel inside desktop fullscreen */
+    .desktop-fs-queue-panel {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      background: rgba(0, 0, 0, 0.22);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 18px;
+      padding: 20px 22px;
+      backdrop-filter: blur(18px);
+      overflow: hidden;
+    }
+
+    .desktop-fs-queue-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .desktop-fs-queue-head h3 {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .desktop-fs-autoplay-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.08);
+      color: rgba(255, 255, 255, 0.65);
+      border-radius: 9999px;
+      padding: 4px 12px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .desktop-fs-autoplay-pill.active {
+      background: rgba(167, 139, 250, 0.22);
+      border-color: rgba(167, 139, 250, 0.45);
+      color: #c4b5fd;
+    }
+
+    .desktop-fs-queue-list {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .desktop-fs-queue-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background 0.16s ease;
+    }
+
+    .desktop-fs-queue-item:hover {
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .desktop-fs-queue-img {
+      width: 44px;
+      height: 44px;
+      border-radius: 8px;
+      object-fit: cover;
+      flex-shrink: 0;
+    }
+
+    .desktop-fs-queue-meta {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .desktop-fs-queue-title {
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .desktop-fs-queue-artist {
+      font-size: 0.76rem;
+      color: rgba(255, 255, 255, 0.55);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .desktop-fs-queue-rm {
+      background: none;
+      border: none;
+      color: rgba(255, 255, 255, 0.4);
+      cursor: pointer;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .desktop-fs-queue-rm:hover {
+      color: #ef4444;
+      background: rgba(239, 68, 68, 0.12);
+    }
+
+    /* Bottom-Right Corner Floating Icons */
+    .desktop-fs-corner-actions {
+      position: absolute;
+      right: 28px;
+      bottom: 24px;
+      z-index: 5;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .desktop-fs-corner-btn {
+      position: relative;
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.1);
+      color: rgba(255, 255, 255, 0.75);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      backdrop-filter: blur(12px);
+      transition: all 0.18s ease;
+    }
+
+    .desktop-fs-corner-btn:hover {
+      background: rgba(255, 255, 255, 0.2);
+      color: #ffffff;
+    }
+
+    .desktop-fs-corner-btn.active {
+      background: #ffffff;
+      color: #111827;
+      border-color: #ffffff;
+    }
+
+    .desktop-fs-corner-badge {
+      position: absolute;
+      top: -6px;
+      right: -6px;
+      background: #ff3b5c;
+      color: #ffffff;
+      font-size: 0.62rem;
+      font-weight: 800;
+      min-width: 17px;
+      height: 17px;
+      border-radius: 9999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 4px;
+    }
+  }
